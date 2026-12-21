@@ -139,17 +139,33 @@ cv.addEventListener('touchcancel', touchEnd);
 function pollPad() {
   const gps = navigator.getGamepads ? navigator.getGamepads() : [];
   let g = null;
-  for (const p of gps) if (p && p.connected) { g = p; break; }
+  // prefer a pad the browser maps to the standard layout; some systems also list phantom HID devices
+  for (const p of gps) if (p && p.connected && (!g || (p.mapping === 'standard' && g.mapping !== 'standard'))) g = p;
   if (!g) {
     if (pad.on) { pad.on = false; toast('Controller disconnected'); pad.mx = pad.my = pad.ax = pad.ay = 0; pad.fire = false; }
     return;
   }
-  if (!pad.on) { pad.on = true; toast('🎮 Controller connected'); updateHelp(); }
-  [pad.mx, pad.my] = dz(g.axes[0] || 0, g.axes[1] || 0);
-  [pad.ax, pad.ay] = dz(g.axes[2] || 0, g.axes[3] || 0);
+  const std = g.mapping === 'standard';
+  if (!pad.on || pad.id !== g.id) {
+    pad.on = true; pad.id = g.id;
+    toast('🎮 Controller connected' + (std ? '' : ' (raw layout)'));
+    console.log('Gamepad:', g.id, 'mapping:', g.mapping || 'none', 'axes:', g.axes.length, 'buttons:', g.buttons.length);
+    updateHelp();
+  }
   const b = i => { const x = g.buttons[i]; return !!x && (x.pressed || x.value > 0.5); };
-  pad.fire = b(7) || b(0); // RT or A
-  const start = b(9), a = b(0), back = b(8) || b(3); // Start, A, Back/Y
+  let rt, start, back;
+  if (std) {
+    [pad.ax, pad.ay] = dz(g.axes[2] || 0, g.axes[3] || 0);
+    rt = b(7); start = b(9); back = b(8) || b(3); // Back/Y
+  } else {
+    // Raw Xbox 360 (xpad/XInput order): axes LX LY LT RX RY RT, buttons A B X Y LB RB Back Start
+    [pad.ax, pad.ay] = dz(g.axes[3] || 0, g.axes[4] || 0);
+    rt = (g.axes[5] || -1) > 0; // trigger rests at -1
+    start = b(7); back = b(6) || b(3);
+  }
+  [pad.mx, pad.my] = dz(g.axes[0] || 0, g.axes[1] || 0);
+  const a = b(0);
+  pad.fire = rt || a;
   if (start && !pad.pStart) { initAudio(); state === 'play' ? pause() : primary(); }
   if (a && !pad.pA && state !== 'play') { initAudio(); primary(); }
   if (back && !pad.pBack && state === 'pause') startGame();
